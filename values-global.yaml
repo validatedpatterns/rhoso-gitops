@@ -13,11 +13,55 @@ main:
   multiSourceConfig:
     enabled: true
   gitops:
+    # Full ArgoCD RBAC spec, consumed by the patterns-operator via the
+    # patterns-operator-config ConfigMap (gitops.argoRBAC). It must be a
+    # YAML string: pattern-install renders it verbatim and the operator
+    # unmarshals it into the ArgoCD CR spec.rbac.
+    argoRBAC: |
+      defaultPolicy: ''  # Default: reject anything
+      scopes: '[groups,email]'
+      policy: |
+        # Strict read-only role for the agent user
+        p, role:agent-ro, applications, get, */*, allow
+        p, role:agent-ro, logs, get, */*, allow
+        p, role:agent-ro, projects, get, *, allow
+        p, role:agent-ro, repositories, get, *, allow
+        p, role:agent-ro, clusters, get, *, allow
+
+        # Explicit locking on mutates and sensitive actions
+        p, role:agent-ro, applications, create, */*, deny
+        p, role:agent-ro, applications, update, */*, deny
+        p, role:agent-ro, applications, delete, */*, deny
+        p, role:agent-ro, applications, sync, */*, deny
+        p, role:agent-ro, applications, override, */*, deny
+        p, role:agent-ro, applications, action/*, */*, deny
+        p, role:agent-ro, applicationsets, *, */*, deny
+        p, role:agent-ro, certificates, *, *, deny
+        p, role:agent-ro, accounts, *, *, deny
+        p, role:agent-ro, gpgkeys, *, *, deny
+        p, role:agent-ro, exec, create, */*, deny
+
+        # Associate role to user
+        g, agent-ro, role:agent-ro
+
+        # Initial RBAC
+        g, system:cluster-admins, role:admin
+        g, cluster-admins, role:admin
+        g, admin, role:admin
     customArgoYaml: |
+      # Create local account without any UI access, authenticated via Token only
+      localUsers:
+        - name: "agent-ro"
+          enabled: true
+          apiKey: true
+          login: false
+          tokenLifetime: "0h"     # Use "0h" for non-expiring, or e.g. "720h" (30d)
+          autoRenewToken: false   # Set to true if using a finite tokenLifetime
+
       resourceHealthChecks:
-        # This PVC check is the ClusterGroup chart default. It must be
-        # re-included here because Helm replaces the entire array when
-        # overridden in a downstream values file.
+        # This PVC check is the operator default. It must be re-included
+        # here because the patterns operator deep-merges customArgoYaml with
+        # mergo.WithOverride, and arrays are replaced wholesale, not merged.
         - kind: PersistentVolumeClaim
           check: |
             hs = {}
