@@ -24,3 +24,4 @@ clusterGroup:
           kind: Application
           jsonPointers:
             - /metadata/finalizers
+            - /metadata/annotations/argocd.argoproj.io~1sync-wave
